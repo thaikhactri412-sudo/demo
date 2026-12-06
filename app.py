@@ -1,80 +1,116 @@
+import json
 import os
-import sqlite3
 from datetime import datetime
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
+from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
-DB_PATH = "database.db"
-API_KEY = os.environ.get("API_KEY", "mat_khau_bi_mat_123")
 
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS students (
-            student_code TEXT PRIMARY KEY,
-            full_name TEXT NOT NULL,
-            class_name TEXT NOT NULL
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS attendance (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            student_code TEXT NOT NULL,
-            checkin_time TEXT NOT NULL,
-            status TEXT NOT NULL
-        )
-    """)
-    conn.commit()
-    conn.close()
+BASE_DIR = app.root_path
+KNOWN_DIR = os.path.join(BASE_DIR, "static", "known")
+ATT_DIR = os.path.join(BASE_DIR, "static", "attendance")
+STRANGER_DIR = os.path.join(BASE_DIR, "static", "strangers")
+DATA_FILE = os.path.join(BASE_DIR, "data", "records.json")
 
-init_db()
+for d in [KNOWN_DIR, ATT_DIR, STRANGER_DIR, os.path.dirname(DATA_FILE)]:
+  os.makedirs(d, exist_ok=True)
+
+if not os.path.exists(DATA_FILE):
+  with open(DATA_FILE, "w", encoding="utf-8") as f:
+    json.dump(
+        {"known": [], "attendance": [], "strangers": []},
+        f,
+        ensure_ascii=False,
+        indent=2,
+    )
+
+
+def load_db():
+  with open(DATA_FILE, "r", encoding="utf-8") as f:
+    return json.load(f)
+
+
+def save_db(db):
+  with open(DATA_FILE, "w", encoding="utf-8") as f:
+    json.dump(db, f, ensure_ascii=False, indent=2)
+
 
 @app.route("/")
 def index():
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT a.student_code, s.full_name, s.class_name, a.checkin_time, a.status
-        FROM attendance a
-        LEFT JOIN students s ON a.student_code = s.student_code
-        ORDER BY a.id DESC
-        LIMIT 100
-    """)
-    records = cur.fetchall()
-    conn.close()
-    return render_template("index.html", records=records)
+  db = load_db()
+  return render_template(
+      "index.html",
+      known=db["known"],
+      attendance=db["attendance"],
+      strangers=db["strangers"],
+  )
 
-@app.route("/api/checkin", methods=["POST"])
-def api_checkin():
-    # Kiểm tra khóa bảo mật gửi từ máy tính ở trường
-    if request.headers.get("X-API-KEY") != API_KEY:
-        return jsonify({"ok": False, "msg": "Sai API Key"}), 401
 
-    data = request.get_json(force=True)
-    code = data.get("student_code")
-    if not code:
-        return jsonify({"ok": False, "msg": "Thiếu student_code"}), 400
+@app.route("/api/register", methods=["POST"])
+def register_face():
+  ho_ten = request.form.get("ho_ten", "").strip()
+  lop = request.form.get("lop", "").strip()
+  file = request.files.get("photo")
 
-    now = datetime.now()
-    time_str = now.strftime("%Y-%m-%d %H:%M:%S")
-    status = "Đi muộn" if now.strftime("%H:%M:%S") > "07:00:00" else "Đúng giờ"
+  if not ho_ten or not lop or not file or not file.filename:
+    return jsonify({"ok": False, "error": "Thiếu họ tên, lớp hoặc ảnh"}), 400
 
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    today = now.strftime("%Y-%m-%d")
-    cur.execute(
-        "SELECT id FROM attendance WHERE student_code = ? AND checkin_time LIKE ?",
-        (code, f"{today}%")
-    )
-    if cur.fetchone() is None:
-        cur.execute(
-            "INSERT INTO attendance (student_code, checkin_time, status) VALUES (?, ?, ?)",
-            (code, time_str, status)
-        )
-        conn.commit()
-    conn.close()
-    return jsonify({"ok": True, "time": time_str, "status": status})
+  ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+  ext = os.path.splitext(secure_filename(file.filename))[1] or ".jpg"
+  filename = f"{ts}_{secure_filename(ho_ten)}{ext}"
+  filepath = os.path.join(KNOWN_DIR, filename)
+  file.save(filepath)
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+  db = load_db()
+  item = {
+      "ho_ten": ho_ten,
+      "lop": lop,
+      "image": f"/static/known/{filename}",
+      "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+  }
+  db["known"].append(item)
+  save_db(db)
+  return jsonify({"ok": True, "data": item})
+
+
+@app.route("/api/known_faces", methods=["GET"])
+def get_known_faces():
+  db = load_db()
+  return jsonify({"ok": True, "known": db["known"]})
+
+
+@app.route("/api/report", methods=["POST"])
+def report_detection():
+  status = request.form.get("status", "stranger").strip()
+  ho_ten = request.form.get("ho_ten", "Người lạ").strip()
+  lop = request.form.get("lop", "Không rõ").strip()
+  file = request.files.get("photo")
+
+  if not file or not file.filename:
+    return jsonify({"ok": False, "error": "Thiếu ảnh chụp"}), 400
+
+  ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+  target_dir = ATT_DIR if status == "known" else STRANGER_DIR
+  filename = f"{ts}.jpg"
+  filepath = os.path.join(target_dir, filename)
+  file.save(filepath)
+
+  record = {
+      "ho_ten": ho_ten if status == "known" else "Người lạ",
+      "lop": lop if status == "known" else "Người lạ",
+      "status": status,
+      "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+      "image": (
+          f"/static/attendance/{filename}"
+          if status == "known"
+          else f"/static/strangers/{filename}"
+      ),
+  }
+
+  db = load_db()
+  if status == "known":
+    db["attendance"].insert(0, record)
+  else:
+    db["strangers"].insert(0, record)
+  save_db(db)
+  return jsonify({"ok": True, "record": record})
