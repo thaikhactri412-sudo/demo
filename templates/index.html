@@ -1,121 +1,69 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hệ thống Điểm danh Khuôn mặt AI</title>
+  <meta charset="UTF-8" />
+  <title>Hệ thống điểm danh khuôn mặt AI</title>
   <style>
-    body {
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      background-color: #f4f6f9;
-      margin: 0;
-      padding: 20px;
-      color: #333;
-    }
-    .container {
-      max-width: 1000px;
-      margin: auto;
-      background: #fff;
-      padding: 24px;
-      border-radius: 10px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
-    }
-    h1 {
-      text-align: center;
-      color: #1a73e8;
-      margin-bottom: 24px;
-    }
-    .stats {
-      display: flex;
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-    .card {
-      flex: 1;
-      padding: 16px;
-      border-radius: 8px;
-      color: #fff;
-      text-align: center;
-    }
-    .card.total { background: #1a73e8; }
-    .card.ontime { background: #28a745; }
-    .card.late { background: #dc3545; }
-    .card h2 { margin: 0; font-size: 28px; }
-    .card p { margin: 4px 0 0; font-size: 14px; }
-    
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    th, td {
-      padding: 12px;
-      border-bottom: 1px solid #e0e0e0;
-      text-align: left;
-    }
-    th {
-      background-color: #f8f9fa;
-      font-weight: 600;
-    }
-    .badge {
-      padding: 4px 10px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 500;
-    }
-    .badge.ontime { background: #d4edda; color: #155724; }
-    .badge.late { background: #f8d7da; color: #721c24; }
+    body { font-family: Arial, sans-serif; max-width: 1100px; margin: 24px auto; padding: 0 16px; background: #f5f7fb; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; }
+    th { background: #f1f5f9; }
+    img.thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
+    input, button { padding: 8px 12px; margin-right: 8px; }
+    button { background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
   </style>
-  <!-- Tự động làm mới dữ liệu mỗi 5 giây -->
-  <meta http-equiv="refresh" content="5">
 </head>
 <body>
-  <div class="container">
-    <h1>HỆ THỐNG ĐIỂM DANH KHUÔN MẶT AI</h1>
+  <h1>HỆ THỐNG ĐIỂM DANH KHUÔN MẶT AI</h1>
 
-    <div class="stats">
-      <div class="card total">
-        <h2>{{ records|length }}</h2>
-        <p>Tổng lượt đã điểm danh</p>
-      </div>
-      <div class="card ontime">
-        <h2>{{ records|selectattr(4, 'equalto', 'Đúng giờ')|list|length }}</h2>
-        <p>Đúng giờ</p>
-      </div>
-      <div class="card late">
-        <h2>{{ records|selectattr(4, 'equalto', 'Đi muộn')|list|length }}</h2>
-        <p>Đi muộn</p>
-      </div>
-    </div>
+  <div class="card">
+    <h2>1. Tải ảnh lên đăng ký khuôn mặt</h2>
+    <form action="/api/register" method="post" enctype="multipart/form-data">
+      <input type="text" name="ho_ten" placeholder="Họ và tên" required />
+      <input type="text" name="lop" placeholder="Lớp (VD: 12A1)" required />
+      <input type="file" name="photo" accept="image/*" required />
+      <button type="submit">Lưu khuôn mặt</button>
+    </form>
+    <p>Đã đăng ký: <b>{{ known|length }}</b> khuôn mặt.</p>
+  </div>
 
+  <div class="card">
+    <h2>2. Đã xác nhận</h2>
     <table>
       <thead>
-        <tr>
-          <th>Mã HS</th>
-          <th>Họ và Tên</th>
-          <th>Lớp</th>
-          <th>Thời gian điểm danh</th>
-          <th>Trạng thái</th>
-        </tr>
+        <tr><th>Ảnh zoom</th><th>Họ và tên</th><th>Lớp</th><th>Thời gian</th></tr>
       </thead>
       <tbody>
-        {% for r in records %}
+        {% for row in attendance %}
         <tr>
-          <td><strong>{{ r[0] }}</strong></td>
-          <td>{{ r[1] or "Chưa cập nhật" }}</td>
-          <td>{{ r[2] or "-" }}</td>
-          <td>{{ r[3] }}</td>
-          <td>
-            {% if r[4] == 'Đúng giờ' %}
-              <span class="badge ontime">Đúng giờ</span>
-            {% else %}
-              <span class="badge late">Đi muộn</span>
-            {% endif %}
-          </td>
+          <td><img class="thumb" src="{{ row.image }}" /></td>
+          <td>{{ row.ho_ten }}</td>
+          <td>{{ row.lop }}</td>
+          <td>{{ row.time }}</td>
         </tr>
         {% else %}
+        <tr><td colspan="4">Chưa có dữ liệu xác nhận.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>3. Danh sách người lạ</h2>
+    <table>
+      <thead>
+        <tr><th>Ảnh zoom</th><th>Trạng thái</th><th>Thời gian</th></tr>
+      </thead>
+      <tbody>
+        {% for row in strangers %}
         <tr>
-          <td colspan="5" style="text-align: center; color: #888;">Chưa có dữ liệu điểm danh hôm nay.</td>
+          <td><img class="thumb" src="{{ row.image }}" /></td>
+          <td>Người lạ</td>
+          <td>{{ row.time }}</td>
         </tr>
+        {% else %}
+        <tr><td colspan="3">Chưa phát hiện người lạ.</td></tr>
         {% endfor %}
       </tbody>
     </table>
